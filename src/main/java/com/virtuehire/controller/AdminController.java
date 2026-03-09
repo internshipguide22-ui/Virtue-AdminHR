@@ -9,6 +9,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,8 +31,8 @@ public class AdminController {
     private final AssessmentResultService assessmentResultService;
 
     public AdminController(HrService hrService, PaymentService paymentService,
-                           CandidateService candidateService, QuestionService questionService,
-                           AssessmentResultService assessmentResultService) {
+            CandidateService candidateService, QuestionService questionService,
+            AssessmentResultService assessmentResultService) {
         this.hrService = hrService;
         this.paymentService = paymentService;
         this.candidateService = candidateService;
@@ -88,7 +90,6 @@ public class AdminController {
         return "admin-dashboard";
     }
 
-
     // Show all HRs for verification
     @GetMapping("/hrs")
     public String showAllHrs(
@@ -113,6 +114,7 @@ public class AdminController {
         model.addAttribute("currentFilter", filter);
         return "hr-list";
     }
+
     // Show unapproved candidates for verification
     @GetMapping("/candidates/pending")
     public String showPendingCandidates(Model model) {
@@ -144,8 +146,8 @@ public class AdminController {
     // Reject candidate with reason
     @PostMapping("/candidates/reject/{id}")
     public String rejectCandidate(@PathVariable Long id,
-                                  @RequestParam String reason,
-                                  Model model) {
+            @RequestParam String reason,
+            Model model) {
         Candidate candidate = candidateService.findById(id).orElse(null);
         if (candidate != null) {
             candidate.setRejectionReason(reason);
@@ -174,8 +176,8 @@ public class AdminController {
     // Unverify HR with reason
     @PostMapping("/unverify/{id}")
     public String unverifyHr(@PathVariable Long id,
-                             @RequestParam(required = false, defaultValue = "Invalid ID proof or details") String reason,
-                             Model model) {
+            @RequestParam(required = false, defaultValue = "Invalid ID proof or details") String reason,
+            Model model) {
         Hr hr = hrService.findById(id).orElse(null);
         if (hr != null) {
             hr.setVerified(false);
@@ -214,12 +216,25 @@ public class AdminController {
     // Add new question with subject
     @PostMapping("/questions/add")
     public String addQuestion(@ModelAttribute Question question,
-                              @RequestParam List<String> options,
-                              Model model) {
+            @RequestParam List<String> options,
+            Model model) {
         question.setOptions(options);
         questionService.saveQuestionViaRepository(question);
         model.addAttribute("message", "Question added successfully!");
         return "redirect:/admin/questions?subject=" + question.getSubject();
+    }
+
+    @PostMapping("/questions/upload")
+    public String uploadQuestionsCsv(@RequestParam("file") MultipartFile file,
+            RedirectAttributes redirectAttributes) {
+        try {
+            questionService.saveQuestionsFromCsv(file);
+            redirectAttributes.addFlashAttribute("message", "CSV uploaded successfully!");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("error", "Error uploading CSV: " + e.getMessage());
+        }
+
+        return "redirect:/admin/questions";
     }
 
     // Edit question form
@@ -238,10 +253,10 @@ public class AdminController {
     // Update question
     @PostMapping("/questions/update/{id}")
     public String updateQuestion(@PathVariable Long id,
-                                 @ModelAttribute Question question,
-                                 @RequestParam List<String> options,
-                                 @RequestParam String subject, // Add this parameter
-                                 Model model) {
+            @ModelAttribute Question question,
+            @RequestParam List<String> options,
+            @RequestParam String subject, // Add this parameter
+            Model model) {
         Question existingQuestion = questionService.getQuestionByIdFromRepository(id);
         if (existingQuestion != null) {
             existingQuestion.setSubject(subject); // Set the subject
@@ -272,6 +287,11 @@ public class AdminController {
         Candidate candidate = candidateService.findById(id).orElse(null);
         if (candidate != null) {
             List<AssessmentResult> results = assessmentResultService.getCandidateResults(id);
+
+            // ✅ Ensure badge is up to date for existing data
+            assessmentResultService.updateCandidateBadge(candidate);
+            candidateService.save(candidate);
+
             model.addAttribute("candidate", candidate);
             model.addAttribute("results", results);
             return "admin-candidate-details";
@@ -333,7 +353,7 @@ public class AdminController {
         }
     }
 
-    //show all payments
+    // show all payments
     @GetMapping("/payments")
     public String showAllPayments(Model model) {
         List<Payment> allPayments = paymentService.getAllPayments();

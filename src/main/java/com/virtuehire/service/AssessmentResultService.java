@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.stream.Collectors;
 import java.util.Optional;
 
 @Service
@@ -24,7 +26,7 @@ public class AssessmentResultService {
     public static final int PASS_MARKS = 50;
 
     public boolean hasAttempted(Long candidateId, int level) {
-        return resultRepo.findByCandidateIdAndLevel(candidateId, level).isPresent();
+        return !resultRepo.findByCandidateIdAndLevel(candidateId, level).isEmpty();
     }
 
     public boolean hasAttempted(Candidate candidate, int level) {
@@ -33,7 +35,8 @@ public class AssessmentResultService {
 
     // In AssessmentResultService.java - Update the saveResult method
     public void saveResult(Candidate candidate, int level, int score) {
-        if (hasAttempted(candidate, level)) return;
+        if (hasAttempted(candidate, level))
+            return;
         AssessmentResult result = new AssessmentResult();
         result.setCandidate(candidate);
         result.setLevel(level);
@@ -47,12 +50,66 @@ public class AssessmentResultService {
         }
 
         if (level == 3) {
-            calculateCumulativeAndAssignBadge(candidate);
+            updateCandidateBadge(candidate);
         }
     }
 
     public List<AssessmentResult> getCandidateResults(Long candidateId) {
         return resultRepo.findByCandidateId(candidateId);
+    }
+
+    public List<Map<String, Object>> getCandidateCumulativeResults(Long candidateId) {
+        List<AssessmentResult> results = getCandidateResults(candidateId);
+
+        // Group results by subject
+        Map<String, List<AssessmentResult>> grouped = new HashMap<>();
+        for (AssessmentResult r : results) {
+            String sub = r.getSubject() != null ? r.getSubject() : "General";
+            grouped.computeIfAbsent(sub, k -> new java.util.ArrayList<>()).add(r);
+        }
+
+        List<Map<String, Object>> finalResults = new java.util.ArrayList<>();
+
+        for (String subject : grouped.keySet()) {
+            List<AssessmentResult> subjectResults = grouped.get(subject);
+
+            // Calculate cumulative percentage
+            double totalScore = subjectResults.stream()
+                    .mapToDouble(AssessmentResult::getScore)
+                    .sum();
+            double maxScore = subjectResults.size() * 100;
+            double percentage = Math.round((totalScore / maxScore) * 100);
+
+            // Determine badge
+            String badge = percentage > 95 ? subject + " Expert" : "No Badge";
+
+            Map<String, Object> subjectResult = new HashMap<>();
+            subjectResult.put("subject", subject);
+            subjectResult.put("cumulativePercentage", percentage);
+            subjectResult.put("badge", badge);
+            subjectResult.put("candidateId", candidateId);
+
+            finalResults.add(subjectResult);
+        }
+
+        return finalResults;
+    }
+
+    public void updateCandidateBadge(Candidate candidate) {
+        List<Map<String, Object>> cumulativeResults = getCandidateCumulativeResults(candidate.getId());
+
+        List<String> expertBadges = cumulativeResults.stream()
+                .map(res -> (String) res.get("badge"))
+                .filter(b -> b != null && b.endsWith("Expert"))
+                .distinct()
+                .collect(Collectors.toList());
+
+        if (expertBadges.isEmpty()) {
+            candidate.setBadge("No badge");
+        } else {
+            candidate.setBadge(String.join(", ", expertBadges));
+        }
+        candidateRepo.save(candidate); // Save the candidate with the new badge
     }
 
     public Map<Integer, Boolean> getLevelResults(Candidate candidate) {
@@ -65,52 +122,8 @@ public class AssessmentResultService {
     }
 
     public boolean hasPassed(Candidate candidate, int level) {
-        Optional<AssessmentResult> resultOpt = resultRepo.findByCandidateIdAndLevel(candidate.getId(), level);
-        return resultOpt.isPresent() && resultOpt.get().getScore() >= PASS_MARKS;
-    }
-
-    public boolean hasFailedPreviousLevels(Candidate candidate, int currentLevel) {
-        List<AssessmentResult> results = getCandidateResults(candidate.getId());
-        for (AssessmentResult r : results) {
-            if (r.getLevel() < currentLevel && r.getScore() < PASS_MARKS) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public double calculateCumulativeAndAssignBadge(Candidate candidate) {
-        List<AssessmentResult> results = getCandidateResults(candidate.getId());
-
-        if (results.isEmpty()) {
-            return 0.0;
-        }
-
-        int totalScore = 0;
-        int totalPossible = results.size() * 100;
-        boolean reachedLevel3 = false;
-        boolean passedLevel3 = false;
-
-        for (AssessmentResult r : results) {
-            totalScore += r.getScore();
-
-            if (r.getLevel() == 3) {
-                reachedLevel3 = true;
-                if (r.getScore() >= PASS_MARKS) {
-                    passedLevel3 = true;
-                }
-            }
-        }
-
-        double cumulativePercentage = (totalScore * 100.0) / totalPossible;
-
-        if (reachedLevel3 && passedLevel3 && cumulativePercentage >= 95) {
-            candidate.setBadge("Java Expert");
-        } else {
-            candidate.setBadge(null);
-        }
-
-        candidateRepo.save(candidate);
-        return cumulativePercentage;
+        // Updated to be subject agnostic for backward compatibility or use default
+        return getCandidateResults(candidate.getId()).stream()
+                .anyMatch(r -> r.getLevel() == level && r.getScore() >= PASS_MARKS);
     }
 }

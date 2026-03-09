@@ -7,12 +7,13 @@ import java.util.List;
 
 public interface QuestionRepository extends JpaRepository<Question, Long> {
     List<Question> findBySubjectAndLevel(String subject, int level);
-    List<Question> findBySubject(String subject);
 
+    List<Question> findBySubject(String subject);
 
     List<Question> findByLevel(int level);
 
-    // Get all unique subjects
+    boolean existsByText(String text);
+
     @Query("SELECT DISTINCT q.subject FROM Question q")
     List<String> findDistinctSubject();
 }

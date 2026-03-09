@@ -11,7 +11,6 @@ com\virtuehire\model\AssessmentResult.class
 com\virtuehire\repository\AssessmentResultRepository.class
 com\virtuehire\model\Payment.class
 com\virtuehire\repository\CandidateRepository.class
-com\virtuehire\DataLoader.class
 com\virtuehire\controller\CandidateController.class
 com\virtuehire\VirtueHireApplication.class
 com\virtuehire\repository\QuestionRepository.class
